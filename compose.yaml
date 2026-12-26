@@ -1,0 +1,32 @@
+services:
+  cloudlogs2gelf:
+    build: .
+    image: cloudlogs2gelf:local
+    container_name: cloudlogs2gelf
+    restart: unless-stopped
+    # Shares the server's network, so Graylog's input can stay on 127.0.0.1 and
+    # the host firewall applies to the admin port as usual.
+    network_mode: host
+    environment:
+      CL2G_BIND: ${BIND_ADDRESS:-127.0.0.1}
+      CL2G_PORT: ${ADMIN_PORT:-8443}
+      CL2G_HOSTNAMES: ${HOSTNAMES:-}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  # Keys, certificates and settings. Deleting it breaks the tenant connection.
+  data:
+    name: cloudlogs2gelf-data

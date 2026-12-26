@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Set the administrator password</h1>
+<p>The setup code is in the container log:</p>
+<pre>docker compose logs cloudlogs2gelf | grep "Setup code"</pre>
+<form method="post" action="/setup" class="card">
+<label>Setup code <input name="code" required autocomplete="off" autofocus></label>
+<label>New password <input name="password" type="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
+<label>Repeat password <input name="repeat" type="password" required minlength="{{ minimum }}" autocomplete="new-password"></label>
+<p class="muted">At least {{ minimum }} characters.</p>
+<button>Save password</button>
+</form>
+{% endblock %}

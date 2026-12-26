@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block nav %}<form method="post" action="/logout"><button class="plain">Sign out</button></form>{% endblock %}
+{% block main %}
+<h1>Microsoft 365 to Graylog</h1>
+
+<section class="card">
+<h2>Status</h2>
+{% if not active %}
+<p class="note">Collection is off. Finish steps 1 to 3, then start it in step 3.</p>
+{% elif last_error %}
+<p class="note bad" role="status">{{ last_error }}</p>
+{% elif not last_success %}
+<p class="note" role="status">{{ "First round is running." if busy else "Waiting for the first round." }} Reload this page in a minute.</p>
+{% elif events_sent == 0 %}
+<p class="note" role="status">Connected. No events yet. After the first start, Microsoft can take up to 12 hours to deliver them.</p>
+{% else %}
+<p class="note good" role="status">Collecting.</p>
+{% endif %}
+{% if last_gap %}<p class="note bad">Data is missing. {{ last_gap }}</p>{% endif %}
+<dl>
+<dt>Last successful round</dt><dd>{{ last_success or "None yet" }}</dd>
+<dt>Events forwarded</dt><dd>{{ events_sent }}{% if events_skipped %} ({{ events_skipped }} refused by Graylog){% endif %}</dd>
+<dt>Microsoft 365 certificate</dt><dd>Valid until {{ expires }} ({{ days_left }} days)</dd>
+</dl>
+{% if days_left < 60 %}<p class="note bad">The certificate expires soon.</p>{% endif %}
+</section>
+
+<details class="card" {{ "" if test_ok else "open" }}>
+<summary>1. Connect Microsoft 365 {{ "(connected)" if test_ok }}</summary>
+{% if test %}<p class="note {{ 'good' if test_ok else 'bad' }}" role="status">{{ test }} <span class="muted">Last test: {{ test_time }}</span></p>{% endif %}
+<p>The script registers the app in your tenant, gives it one read-only permission, and turns on the audit log if you agree. It contains this container's public certificate and no secrets.</p>
+<p><a class="button" href="/setup-m365.ps1">Download setup-m365.ps1</a></p>
+<p>Run it in PowerShell 7 and sign in as a Global Administrator:</p>
+<pre>pwsh -ExecutionPolicy Bypass -File ./setup-m365.ps1</pre>
+<form method="post" action="/m365">
+<label>Tenant ID <input name="tenant_id" required value="{{ tenant_id }}" autocomplete="off" spellcheck="false"></label>
+<label>Client ID <input name="client_id" required value="{{ client_id }}" autocomplete="off" spellcheck="false"></label>
+<button>Save and test</button>
+</form>
+<p class="muted">Certificate thumbprint: <code>{{ thumbprint }}</code></p>
+</details>
+
+<details class="card" {{ "" if gelf_ok else "open" }}>
+<summary>2. Connect Graylog {{ "(connected)" if gelf_ok }}</summary>
+{% if gelf_test %}<p class="note {{ 'good' if gelf_ok else 'bad' }}" role="status">{{ gelf_test }}</p>{% endif %}
+<p>Download the content pack. In Graylog 7.2 or newer, open System, then Content Packs, upload the file, and install it. It adds the input, a stream, a dashboard and alerts.</p>
+<p>Then open Streams. If <strong>Cloud: Microsoft 365</strong> is paused, start it. The dashboard and alerts stay empty until it runs.</p>
+<p><a class="button" href="/cloudlogs2gelf-content-pack.json">Download content pack</a></p>
+<form method="post" action="/graylog">
+<label>Graylog GELF HTTP address <input name="gelf_url" required value="{{ gelf_url }}" autocomplete="off" spellcheck="false"></label>
+<button>Save and test</button>
+</form>
+</details>
+
+<section class="card">
+<h2>3. Choose events and start</h2>
+<form method="post" action="/collect">
+<fieldset>
+<legend>Forward these events</legend>
+{% for name, label in groups.items() %}
+<label class="check"><input type="checkbox" name="group" value="{{ name }}" {{ "checked" if name in chosen }}> {{ label }}</label>
+{% endfor %}
+</fieldset>
+<label>Tenant name <input name="source_name" required value="{{ source_name }}" maxlength="100" autocomplete="off"></label>
+{% if source_name %}
+<label class="check"><input type="checkbox" name="rename" value="yes"> Change the name. Graylog and other systems will treat it as a new company.</label>
+{% else %}
+<p class="muted">A readable company name, sent with every message. Choose one that will not change.</p>
+{% endif %}
+{% if active %}
+<button name="action" value="save">Save and check now</button>
+<button name="action" value="stop" class="plain">Stop collecting</button>
+{% else %}
+<button name="action" value="start">Start collecting</button>
+{% endif %}
+</form>
+</section>
+
+<details class="card">
+<summary>Fetch old events again</summary>
+{% if refetching %}<p class="note" role="status">Requested. It starts with the next round.</p>{% endif %}
+<p>Use this if Graylog missed events, for example because the stream was paused. Events that Graylog already has will appear twice. Old events carry <code>backfill: yes</code>, so alerts can ignore them.</p>
+<form method="post" action="/refetch">
+<button name="days" value="1">Last 24 hours</button>
+<button name="days" value="7">Last 7 days</button>
+</form>
+</details>
+{% endblock %}

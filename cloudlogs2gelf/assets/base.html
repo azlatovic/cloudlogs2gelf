@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cloudlogs2gelf</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+<strong>cloudlogs2gelf</strong> <span class="muted">{{ version }}</span>
+{% block nav %}{% endblock %}
+</header>
+<main>
+{% if error %}<p class="note bad" role="alert">{{ error }}</p>{% endif %}
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>
