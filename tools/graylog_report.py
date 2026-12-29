@@ -30,7 +30,7 @@ OPEN = {
 IDS = {"tenant_id", "event_id", "user_id", "correlation_id", "app_id"}
 KNOWN = OPEN | IDS | {"tenant", "user", "src_ip", "source", "message", "target", "details"}
 DEFAULT_STREAM = "000000000000000000000001"
-OUTPUT = "primjeri.json"
+OUTPUT = "samples.json"
 
 
 class Anonymizer:
@@ -52,14 +52,14 @@ class Anonymizer:
         if name == "user":
             if value == "Not Available":
                 return value
-            return self._replace("user", value.lower(), lambda n: f"korisnik{n}@example.com")
+            return self._replace("user", value.lower(), lambda n: f"user{n}@example.com")
         if name == "src_ip":
             if ":" in value:
                 return self._replace("ipv6", value, lambda n: f"2001:db8::{n:x}")
             return self._replace("ip", value, lambda n: f"203.0.113.{n}")
         if name == "tenant":
-            return self._replace("tenant", value, lambda n: f"Primjer {n} d.o.o.")
-        return "(uklonjeno)"
+            return self._replace("tenant", value, lambda n: f"Example {n} Ltd")
+        return "(removed)"
 
     def message(self, row: dict) -> dict:
         result = {}
@@ -73,7 +73,7 @@ class Anonymizer:
                 f"cloudlogs2gelf {row.get('collector_state')}: {row.get('events_forwarded')} new events"
             )
         else:
-            result["source"] = result.get("tenant", "Primjer 1 d.o.o.")
+            result["source"] = result.get("tenant", "Example 1 Ltd")
             parts = (result.get(n) for n in ("operation", "user", "src_ip", "logon_error"))
             result["message"] = " ".join(part for part in parts if part)
         return result
@@ -110,18 +110,18 @@ def pick(rows: list[dict]) -> dict[str, dict | None]:
 
     after = pair[1] if pair else None
     return {
-        "a_uspjesna_prijava": first(
+        "a_successful_sign_in": first(
             lambda r: r.get("outcome") == "success" and r is not after and r.get("src_ip")
         ),
-        "b_neuspjeh_50126": first(lambda r: r.get("error_number") == "50126"),
+        "b_failure_50126": first(lambda r: r.get("error_number") == "50126"),
         "c_interrupted_50074": pair[0] if pair else first(lambda r: r.get("error_number") == "50074"),
-        "d_uspjeh_nakon_50074": after,
-        "e_sakupljac": first(lambda r: r.get("event_group") == "collector"),
+        "d_success_after_50074": after,
+        "e_collector": first(lambda r: r.get("event_group") == "collector"),
     }
 
 
 def share(part: int, whole: int) -> str:
-    return f"{part} od {whole}"
+    return f"{part} of {whole}"
 
 
 def span(seconds: float) -> str:
@@ -132,23 +132,23 @@ def report(rows: list[dict]) -> None:
     status = [r for r in rows if r.get("event_group") == "collector"]
     events = [r for r in rows if r.get("event_group") not in ("collector", "test")]
     signins = [r for r in events if r.get("event_group") == "signin"]
-    print(f"Poruka: {len(rows)} (događaja {len(events)}, stanja sakupljača {len(status)})")
+    print(f"Messages: {len(rows)} ({len(events)} events, {len(status)} collector status)")
 
     versions = list(dict.fromkeys(r.get("collector_version", "?") for r in status))
-    print(f"Verzija: {', '.join(versions) or 'nema poruka sakupljača'}")
+    print(f"Version: {', '.join(versions) or 'no collector messages'}")
     if len(status) > 1:
         times = sorted(moment(r["timestamp"]) for r in status)
         gaps = [(b - a).total_seconds() for a, b in zip(times, times[1:])]
-        print(f"Razmak poruka sakupljača: uobičajeno {span(median(gaps))}, najviše {span(max(gaps))}")
+        print(f"Time between collector messages: usually {span(median(gaps))}, at most {span(max(gaps))}")
 
-    print(f"Ishodi prijava: {dict(Counter(r.get('outcome') or 'nema' for r in signins))}")
+    print(f"Sign-in outcomes: {dict(Counter(r.get('outcome') or 'none' for r in signins))}")
     for name in ("tenant", "tenant_id", "event_time"):
-        print(f"Polje {name}: {share(sum(bool(r.get(name)) for r in rows), len(rows))} poruka")
+        print(f"Field {name}: {share(sum(bool(r.get(name)) for r in rows), len(rows))} messages")
     for name in ("correlation_id", "src_ip"):
-        print(f"Polje {name}: {share(sum(bool(r.get(name)) for r in signins), len(signins))} prijava")
+        print(f"Field {name}: {share(sum(bool(r.get(name)) for r in signins), len(signins))} sign-ins")
     unnamed = sum(r.get("user") == "Not Available" for r in signins)
-    print(f"Korisnik 'Not Available': {share(unnamed, len(signins))} prijava")
-    print(f"Označeno backfill: {sum(r.get('backfill') == 'yes' for r in events)}")
+    print(f"User 'Not Available': {share(unnamed, len(signins))} sign-ins")
+    print(f"Marked backfill: {sum(r.get('backfill') == 'yes' for r in events)}")
 
     # Events from before the first status message were fetched in bulk, so their
     # delay says nothing about Microsoft.
@@ -160,14 +160,14 @@ def report(rows: list[dict]) -> None:
     )
     if delays:
         high = delays[min(len(delays) - 1, int(len(delays) * 0.95))]
-        print(f"Kašnjenje ({len(delays)} događaja): uobičajeno {span(median(delays))}, "
-              f"95 % do {span(high)}, najviše {span(delays[-1])}")
+        print(f"Delay ({len(delays)} events): usually {span(median(delays))}, "
+              f"95 % up to {span(high)}, at most {span(delays[-1])}")
     else:
-        print("Kašnjenje: nema događaja nastalih nakon prve poruke sakupljača")
+        print("Delay: no events from after the first collector message")
 
     if any(r.get("streams") for r in rows):
         kept = sum(DEFAULT_STREAM in r.get("streams", "") for r in rows)
-        print(f"U Default Streamu: {share(kept, len(rows))} poruka")
+        print(f"In the Default Stream: {share(kept, len(rows))} messages")
 
 
 def main() -> int:
@@ -176,7 +176,7 @@ def main() -> int:
         return 2
     rows = read(sys.argv[1])
     if not rows:
-        print("U datoteci nema poruka s log_source:m365.")
+        print("The file holds no messages with log_source:m365.")
         return 1
     report(rows)
 
@@ -191,12 +191,12 @@ def main() -> int:
     }
     leaked = [v for v in originals if re.search(rf"(?<![\w.]){re.escape(v)}(?![\w.])", text, re.I)]
     if leaked:
-        print(f"Primjeri nisu zapisani: ostalo je izvornih vrijednosti ({len(leaked)}).")
+        print(f"Samples not written: {len(leaked)} original values were left in them.")
         return 1
     Path(OUTPUT).write_text(text + "\n", encoding="utf-8")
-    print(f"\nPrimjeri: {OUTPUT}")
+    print(f"\nSamples: {OUTPUT}")
     for name, row in chosen.items():
-        print(f"  {name}: {'da' if row else 'NEMA u izvozu'}")
+        print(f"  {name}: {'yes' if row else 'NOT in the export'}")
     return 0
 
 

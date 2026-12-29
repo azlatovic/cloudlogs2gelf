@@ -228,7 +228,7 @@ function Install-App {
 
     if ($app) {
         Write-Host ''
-        Write-Host 'Enter these in cloudlogs2gelf, step 3:' -ForegroundColor Green
+        Write-Host 'Enter these in cloudlogs2gelf, step 1:' -ForegroundColor Green
         Write-Host "  Tenant ID: $($organization.Id)"
         Write-Host "  Client ID: $($app.appId)"
     }

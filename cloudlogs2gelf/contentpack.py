@@ -10,7 +10,7 @@ from typing import Any
 from . import __version__
 
 # Raise this when the content changes. Graylog keeps revisions side by side.
-REVISION = 4
+REVISION = 5
 GRAYLOG = "7.2.0"
 CREATED = "2026-12-24T12:00:00.000Z"
 _NAMESPACE = uuid.UUID("6c1b7a0e-51f4-4c5e-9f3b-0c9d1f3f7a52")
@@ -232,6 +232,10 @@ def _dashboard() -> dict:
 
 # Alerts
 
+# Fields of an alert that are more than a copy of a field of the message.
+_TEMPLATES = {"what": "${source.operation} by ${source.user}"}
+
+
 def _alert(
     title: str,
     description: str,
@@ -241,9 +245,10 @@ def _alert(
     group_by: list[str] = [],
     threshold: tuple[str, int] | None = None,
     fields: tuple[str, ...] = (),
-    streams: tuple[str, ...] = (STREAM,),
-    enabled: bool = True,
+    quiet: int = 0,
+    mail: bool = False,
 ) -> dict:
+    """`quiet`: minutes before the same alert (for the same user or address) mails again."""
     expression = None
     if threshold:
         operator, number = threshold
@@ -262,7 +267,7 @@ def _alert(
             "query": _value(query),
             "query_parameters": [],
             "filters": [],
-            "streams": list(streams),
+            "streams": [STREAM],
             "group_by": group_by,
             "series": [_COUNT] if threshold else [],
             "conditions": {"expression": expression},
@@ -277,70 +282,87 @@ def _alert(
                 "data_type": "string",
                 "providers": [{
                     "type": "template-v1",
-                    "template": f"${{source.{name}}}",
+                    "template": _TEMPLATES.get(name, f"${{source.{name}}}"),
                     "require_values": False,
                 }],
             }
             for name in fields
         },
-        "key_spec": [],
-        "notification_settings": {"grace_period_ms": 0, "backlog_size": 10},
-        "notifications": [],
+        "key_spec": group_by if quiet else [],
+        "notification_settings": {"grace_period_ms": quiet * MINUTE_MS, "backlog_size": 5},
+        "notifications": [{"notification_id": _value(_id("mail")), "notification_parameters": None}] if mail else [],
         "storage": [],
-        "is_scheduled": _value(enabled),
+        "is_scheduled": _value(True),
     })
 
 
-def _m365_alerts() -> list[dict]:
-    who = ("user", "operation", "target")
+def _alerts(mail: bool) -> list[dict]:
+    who = ("user", "operation", "target", "tenant", "event_time", "what")
     # Old events that were fetched again by hand must not raise alerts.
     new = " AND NOT _exists_:backfill"
     failed = "event_group:signin AND outcome:failure" + new
     return [
         _alert("M365: many failed sign-ins for one user",
                "10 or more failed sign-ins for the same user in 15 minutes.",
-               failed, 2, 15, ["user"], (">=", 10), ("user",)),
+               failed, 2, 15, ["user"], (">=", 10), ("user",), 60, mail),
         _alert("M365: many failed sign-ins from one IP address",
                "20 or more failed sign-ins from the same address in 15 minutes.",
-               failed, 2, 15, ["src_ip"], (">=", 20), ("src_ip",)),
+               failed, 2, 15, ["src_ip"], (">=", 20), ("src_ip",), 60, mail),
         _alert("M365: role assigned", "Someone was given a directory role.",
-               "notable:role_assigned" + new, 3, 5, fields=who),
+               "notable:role_assigned" + new, 3, 5, fields=who, mail=mail),
         _alert("M365: app consent or credential",
                "An app was given access, or received a new secret or certificate.",
-               "notable:app_access" + new, 3, 5, fields=who),
+               "notable:app_access" + new, 3, 5, fields=who, mail=mail),
         _alert("M365: mail forwarding or rule",
                "Mail forwarding was turned on, or an inbox or transport rule was created or changed.",
-               "notable:(mail_forwarding OR mail_rule)" + new, 3, 5, fields=who),
+               "notable:(mail_forwarding OR mail_rule)" + new, 3, 5, fields=who, mail=mail),
         _alert("M365: auditing turned off", "Auditing was turned off for the tenant or a mailbox.",
-               "notable:audit_disabled" + new, 3, 5, fields=who),
+               "notable:audit_disabled" + new, 3, 5, fields=who, mail=mail),
         _alert("cloudlogs2gelf: errors", "The collector reported at least 3 errors in 30 minutes.",
-               "event_group:collector AND collector_state:error", 2, 30, [], (">=", 3)),
+               "event_group:collector AND collector_state:error", 2, 30, [], (">=", 3), (), 360, mail),
         _alert("cloudlogs2gelf: silent", "No status message from the collector in 30 minutes.",
-               "event_group:collector", 2, 30, [], ("<", 1)),
+               "event_group:collector", 3, 30, [], ("<", 1), (), 360, mail),
     ]
 
 
-def _aunox_alerts(watch_silence: bool) -> list[dict]:
-    """Alerts for aunox, an optional companion that sends its findings to Graylog.
+MAIL_BODY = """${event_definition_title}
+${event_definition_description}
+${if event.fields.what}
+What:   ${event.fields.what}${end}${if event.fields.target}
+Target: ${event.fields.target}${end}${if event.fields.event_time}
+When:   ${event.fields.event_time} (UTC)${end}
 
-    Its messages can end up in any stream, so these search all of them. Without
-    aunox, the alert for silence would never stop, so it can start disabled.
-    """
-    status = "log_source:aunox AND aunox_type:status"
-    return [
-        _alert("aunox: attack", "aunox reported an attack attempt or something more serious.",
-               "log_source:aunox AND aunox_type:alarm AND aunox_level:>=2", 3, 5, streams=(),
-               fields=("aunox_rule", "aunox_level_name", "aunox_target_site", "user", "src_ip",
-                       "event_time", "aunox_alarm_id")),
-        _alert("aunox: errors", "aunox reported at least 2 errors in 15 minutes.",
-               f"{status} AND aunox_state:error", 2, 15, [], (">=", 2), streams=()),
-        _alert("aunox: silent", "No status message from aunox in 15 minutes. "
-               "Enable this only if aunox sends to this Graylog.",
-               status, 2, 15, [], ("<", 1), streams=(), enabled=watch_silence),
-    ]
+Alert time: ${event.timestamp}
+${if backlog}
+Messages:
+${foreach backlog message}- ${message.message}
+${end}${end}
+--
+Sent by Graylog for cloudlogs2gelf
+"""
 
 
-def build(address: str = "127.0.0.1", port: int = 12202) -> dict:
+def _mail(to: list[str]) -> dict:
+    """The one notification that all alerts use. The sender comes from Graylog's own settings."""
+    return _entity("notification", "1", "mail", {
+        "title": _value("cloudlogs2gelf mail"),
+        "description": _value("Mail for the alerts of cloudlogs2gelf. Recipients can be changed here."),
+        "config": {
+            "type": "email-notification-v1",
+            "sender": _value(""),
+            "subject": _value("${if event.fields.tenant}[${event.fields.tenant}] ${end}${event_definition_title}"
+                              "${if event.fields.what}: ${event.fields.what}${end}"),
+            "body_template": _value(MAIL_BODY),
+            "html_body_template": _value(""),
+            "email_recipients": to,
+            "user_recipients": [],
+            "time_zone": _value("UTC"),
+        },
+    })
+
+
+def build(address: str = "127.0.0.1", port: int = 12202, mail_to: list[str] = [], mail_rev: int = 0) -> dict:
+    """`mail_rev` counts the changes of the recipients: Graylog refuses a second pack with the same number."""
     def parameter(name: str, kind: str, title: str, description: str, default: Any) -> dict:
         return {"name": name, "type": kind, "title": title, "description": description,
                 "default_value": default}
@@ -348,22 +370,22 @@ def build(address: str = "127.0.0.1", port: int = 12202) -> dict:
     return {
         "v": "1",
         "id": _id("pack"),
-        "rev": REVISION,
+        "rev": REVISION * 1000 + mail_rev,
         "name": "cloudlogs2gelf: Microsoft 365",
         "summary": "Input, stream, dashboard and alerts for Microsoft 365 sign-ins and changes",
-        "description": f"Generated by cloudlogs2gelf {__version__}. "
-                       "Alerts have no notification attached; add your own in Graylog.",
+        "description": f"Generated by cloudlogs2gelf {__version__}. " +
+                       ("Alerts are sent by mail." if mail_to else "Alerts have no notification attached; add your own in Graylog."),
         "vendor": "cloudlogs2gelf",
         "url": "https://github.com/azlatovic/cloudlogs2gelf",
         "created_at": CREATED,
         "server_version": GRAYLOG,
         "parameters": [
             parameter("GELF_ADDRESS", "string", "Listen address",
-                      "Keep 127.0.0.1 when cloudlogs2gelf runs on this server.", address),
+                      "127.0.0.1 when Graylog runs directly on this server, 0.0.0.0 when it runs in a container.", address),
             parameter("GELF_PORT", "integer", "Port",
                       "Must match the Graylog address in cloudlogs2gelf.", port),
         ],
         "entities": [
-            _input(), _stream(), _dashboard(), *_m365_alerts(), *_aunox_alerts(watch_silence=False)
+            _input(), _stream(), _dashboard(), *([_mail(mail_to)] if mail_to else []), *_alerts(bool(mail_to))
         ],
     }

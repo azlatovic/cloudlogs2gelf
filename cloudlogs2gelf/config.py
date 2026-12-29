@@ -12,6 +12,8 @@ class Config:
     bind: str = "0.0.0.0"
     # Names and addresses the browser uses to reach the interface.
     hostnames: tuple[str, ...] = ("localhost", "127.0.0.1")
+    # Where Graylog's input listens. In a container it must be 0.0.0.0, or nothing reaches it.
+    graylog_listen: str = "127.0.0.1"
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -20,6 +22,7 @@ class Config:
             data_dir=Path(os.getenv("CL2G_DATA_DIR", "/data")),
             port=int(os.getenv("CL2G_PORT", "8443")),
             bind=os.getenv("CL2G_BIND", "0.0.0.0"),
+            graylog_listen=os.getenv("CL2G_GRAYLOG_LISTEN") or "127.0.0.1",
             hostnames=tuple(dict.fromkeys([*extra, "localhost", "127.0.0.1"])),
         )
 

@@ -218,3 +218,28 @@ def test_tenant_name_is_required_and_stable(admin, config):
     assert store.get("source_name") == "Example Ltd"
     assert admin.post("/collect", data=other | {"rename": "yes"}).status_code == 303
     assert store.get("source_name") == "Other"
+
+
+def test_input_listens_where_a_graylog_in_a_container_can_be_reached(tmp_path, monkeypatch):
+    monkeypatch.setenv("CL2G_DATA_DIR", str(tmp_path / "data"))
+    assert Config.from_env().graylog_listen == "127.0.0.1"
+    monkeypatch.setenv("CL2G_GRAYLOG_LISTEN", "0.0.0.0")
+    app = create_app(Config.from_env())
+    client = client_for(app)
+    client.post("/setup", data={"code": app.state.auth.setup_code, "password": PASSWORD, "repeat": PASSWORD})
+    pack = client.get("/cloudlogs2gelf-content-pack.json").json()
+    assert pack["parameters"][0]["default_value"] == "0.0.0.0"
+
+
+def test_mail_recipients_go_into_the_content_pack(admin):
+    def recipients():
+        pack = admin.get("/cloudlogs2gelf-content-pack.json").json()
+        return pack["rev"], [e["data"]["config"]["email_recipients"] for e in pack["entities"] if e["type"]["name"] == "notification"]
+    rev, to = recipients()
+    assert to == []
+    assert admin.post("/mail", data={"mail_to": "nobody"}).status_code == 400
+    admin.post("/mail", data={"mail_to": "a@example.com, b@example.com"})
+    assert recipients() == (rev + 1, [["a@example.com", "b@example.com"]])
+    admin.post("/mail", data={"mail_to": "a@example.com b@example.com"})
+    assert recipients()[0] == rev + 1
+    assert "a@example.com" in admin.get("/").text

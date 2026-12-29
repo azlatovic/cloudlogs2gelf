@@ -228,10 +228,9 @@ def test_agreed_names_are_not_changed():
 
 
 def test_field_list_in_the_documentation_is_complete():
-    text = (Path(__file__).parent.parent / "docs/POLJA.md").read_text("utf-8")
-    documented = dict(re.findall(r"^\| `(\w+)` \| (tekst|broj) \|", text, re.M))
-    words = {events.TEXT: "tekst", events.NUMBER: "broj"}
-    assert documented == {name: words[kind] for name, kind in events.FIELDS.items()}
+    text = (Path(__file__).parent.parent / "docs/FIELDS.md").read_text("utf-8")
+    documented = dict(re.findall(r"^\| `(\w+)` \| (text|number) \|", text, re.M))
+    assert documented == events.FIELDS
 
 
 def test_large_record_fits_a_gelf_udp_message():
@@ -420,7 +419,7 @@ def test_content_pack_is_consistent():
     pack = contentpack.build(port=12202)
     assert pack["parameters"][1]["default_value"] == 12202
     ids = [entity["id"] for entity in pack["entities"]]
-    assert len(ids) == len(set(ids)) == 14
+    assert len(ids) == len(set(ids)) == 11
     text = json.dumps(pack)
     assert text == json.dumps(contentpack.build(port=12202))
     board = next(e for e in pack["entities"] if e["type"]["name"] == "dashboard")["data"]
@@ -444,8 +443,7 @@ def test_content_pack_only_searches_fields_we_send():
               "ModifiedProperties": [{"Name": "Role", "NewValue": "Admin"}]}
     sent = set(events.to_gelf(record, "signin", "t", "i")) | set(events.to_gelf(change, "identity", "t", "i"))
     known = {name.lstrip("_") for name in sent} | {"timestamp", "collector_state"}
-    # Agreed with aunox.
-    known |= {"aunox_rule", "aunox_level_name", "aunox_target_site", "aunox_alarm_id"}
+    known |= {"what"}  # made from two of them
     for entity in contentpack.build()["entities"]:
         if entity["type"]["name"] == "event_definition":
             config = entity["data"]["config"]
@@ -458,14 +456,23 @@ def test_content_pack_only_searches_fields_we_send():
                 assert used <= known
 
 
+def _alerts_of(pack):
+    return {e["data"]["title"]["@value"]: e["data"] for e in pack["entities"] if e["type"]["name"] == "event_definition"}
+
+
 def test_alerts():
-    alerts = {e["data"]["title"]["@value"]: e["data"] for e in contentpack.build()["entities"]
-              if e["type"]["name"] == "event_definition"}
-    assert len(alerts) == 11
+    alerts = _alerts_of(contentpack.build())
+    assert len(alerts) == 8
     for title, data in alerts.items():
-        query, streams = data["config"]["query"]["@value"], data["config"]["streams"]
-        assert ("NOT _exists_:backfill" in query) == title.startswith("M365:")
-        assert query.startswith("log_source:aunox AND ") == title.startswith("aunox:")
-        assert streams == ([] if title.startswith("aunox:") else [contentpack.STREAM])
-    # Without aunox this one would never stop.
-    assert [t for t, d in alerts.items() if not d["is_scheduled"]["@value"]] == ["aunox: silent"]
+        assert ("NOT _exists_:backfill" in data["config"]["query"]["@value"]) == title.startswith("M365:")
+        assert data["config"]["streams"] == [contentpack.STREAM]
+        assert data["notifications"] == [] and data["is_scheduled"]["@value"]
+        assert set(data["key_spec"]) <= set(data["field_spec"])
+
+
+def test_alerts_by_mail():
+    plain, pack = contentpack.build(), contentpack.build(mail_to=["a@example.com"], mail_rev=1)
+    assert pack["rev"] == plain["rev"] + 1 and pack["id"] == plain["id"]
+    note, = (e for e in pack["entities"] if e["type"]["name"] == "notification")
+    assert note["data"]["config"]["email_recipients"] == ["a@example.com"]
+    assert all(d["notifications"][0]["notification_id"]["@value"] == note["id"] for d in _alerts_of(pack).values())

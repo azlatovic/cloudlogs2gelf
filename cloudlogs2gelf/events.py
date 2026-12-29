@@ -62,7 +62,7 @@ MAX_FIELD = 8_000  # The search index refuses very long keyword values.
 MAX_FULL = 100_000
 
 # The message contract. Other systems rely on these names and types, so a name
-# or type may only change by agreement. docs/POLJA.md describes every field.
+# or type may only change by agreement. docs/FIELDS.md describes every field.
 TEXT, NUMBER = "text", "number"
 FIELDS = {
     "log_source": TEXT,

@@ -43,6 +43,11 @@
 <details class="card" {{ "" if gelf_ok else "open" }}>
 <summary>2. Connect Graylog {{ "(connected)" if gelf_ok }}</summary>
 {% if gelf_test %}<p class="note {{ 'good' if gelf_ok else 'bad' }}" role="status">{{ gelf_test }}</p>{% endif %}
+<form method="post" action="/mail">
+<label>Send alerts by mail to <input name="mail_to" value="{{ mail_to }}" placeholder="name@example.com" autocomplete="off" spellcheck="false"></label>
+<button>Save</button>
+</form>
+<p class="muted">Optional, several with commas. Graylog sends the mail, so it needs a mail server in its own configuration. Save before you download the content pack.</p>
 <p>Download the content pack. In Graylog 7.2 or newer, open System, then Content Packs, upload the file, and install it. It adds the input, a stream, a dashboard and alerts.</p>
 <p>Then open Streams. If <strong>Cloud: Microsoft 365</strong> is paused, start it. The dashboard and alerts stay empty until it runs.</p>
 <p><a class="button" href="/cloudlogs2gelf-content-pack.json">Download content pack</a></p>

@@ -1,6 +1,7 @@
 """The admin interface."""
 
 import json
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from .config import Config
 from .store import Store
 
 COOKIE = "__Host-cl2g"
+MAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&*+/=?^_`|~-]{1,64}@[A-Za-z0-9.-]{1,190}")
 ASSETS = Path(__file__).parent / "assets"
 PUBLIC = {"/login", "/setup", "/healthz"}
 HEADERS = {
@@ -106,6 +108,7 @@ def create_app(config: Config) -> FastAPI:
             "gelf_test": store.get("gelf_test_message"),
             "gelf_ok": store.get("gelf_test_ok") == "1",
             "source_name": store.get("source_name", ""),
+            "mail_to": ", ".join(store.get("mail_to", "").split()),
             "refetching": store.get("refetch_days"),
             "groups": events.GROUPS,
             "chosen": enabled_groups(store),
@@ -223,12 +226,21 @@ def create_app(config: Config) -> FastAPI:
     def pack():
         port = urlsplit(store.get("gelf_url", gelf.DEFAULT_URL)).port or 80
         return Response(
-            json.dumps(contentpack.build(port=port), indent=2),
+            json.dumps(contentpack.build(config.graylog_listen, port, store.get("mail_to", "").split(), int(store.get("mail_rev", "0"))), indent=2),
             media_type="application/octet-stream",
             headers={
                 "Content-Disposition": 'attachment; filename="cloudlogs2gelf-content-pack.json"'
             },
         )
+
+    @app.post("/mail")
+    def mail(request: Request, mail_to: Annotated[str, Form()] = ""):
+        to = re.split(r"[\s,;]+", mail_to.strip()) if mail_to.strip() else []
+        if len(to) > 20 or not all(MAIL_ADDRESS.fullmatch(a) for a in to):
+            return home(request, 400, mail_to=mail_to, error="Enter mail addresses with a comma between them.")
+        if to != store.get("mail_to", "").split():
+            store.set(mail_to=" ".join(to), mail_rev=str(int(store.get("mail_rev", "0")) + 1))
+        return redirect("/")
 
     @app.post("/graylog")
     def graylog(request: Request, gelf_url: Annotated[str, Form()] = ""):

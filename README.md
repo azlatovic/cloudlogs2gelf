@@ -2,7 +2,7 @@
 
 Forwards Microsoft 365 audit and sign-in logs to Graylog (GELF). Self-hosted, runs as a single container. More cloud sources may follow.
 
-> **Status: early development.** Version 0.3 collects events and forwards them to Graylog. It is being tested on a first tenant and is not ready for production.
+> **Status: early development.** It collects and forwards events, and runs on a first test tenant. Try it on a test tenant before you rely on it.
 
 ## What it does
 
@@ -12,7 +12,7 @@ See who tried to sign in to your Microsoft 365 tenant, from which IP address, an
 - Forwards sign-ins, user and role changes, app registrations and consents, tenant settings, and Exchange configuration changes
 - Signs in to Microsoft with a certificate, so there is no client secret to store
 - Generates a PowerShell script that registers the app in your tenant
-- Generates a Graylog content pack with the input, stream, dashboard and alert definitions
+- Generates a Graylog content pack with the input, stream, dashboard and alert definitions, and with mail for the alerts if you enter recipients
 - Has a small HTTPS admin interface for setup and status
 
 ## Requirements
@@ -28,13 +28,13 @@ No inbound access from the internet is needed.
 
 ## Setup
 
-On Ubuntu Server 24.04:
+On the Graylog server, Ubuntu 24.04 or 26.04:
 
 ```bash
-git clone https://github.com/azlatovic/cloudlogs2gelf.git
-cd cloudlogs2gelf
-sudo bash install.sh
+curl -fsSL https://raw.githubusercontent.com/azlatovic/cloudlogs2gelf/main/install.sh | sudo bash
 ```
+
+The same command updates it later. No Graylog yet? [aunox](https://github.com/azlatovic/aunox) can install one, and shows attacks on your accounts live.
 
 1. Open the address the installer prints, enter the setup code, and set a password.
 2. Download the PowerShell script, run it, and sign in as a tenant administrator.
@@ -42,7 +42,7 @@ sudo bash install.sh
 4. Download the content pack, install it in Graylog, and start its stream.
 5. Test the Graylog connection, enter a tenant name, and start collecting.
 
-More documentation, in Croatian: [installation](docs/INSTALACIJA.md), [message fields](docs/POLJA.md), [specification](docs/SPECIFIKACIJA.md), [test plan](docs/PLAN-TESTIRANJA.md).
+More: [installation step by step](docs/INSTALL.md), [message fields](docs/FIELDS.md).
 
 After first activation, Microsoft can take up to 12 hours to deliver the first events.
 

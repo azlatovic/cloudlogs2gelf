@@ -11,6 +11,7 @@ services:
       CL2G_BIND: ${BIND_ADDRESS:-127.0.0.1}
       CL2G_PORT: ${ADMIN_PORT:-8443}
       CL2G_HOSTNAMES: ${HOSTNAMES:-}
+      CL2G_GRAYLOG_LISTEN: ${GRAYLOG_LISTEN:-127.0.0.1}
     volumes:
       - data:/data
     read_only: true
