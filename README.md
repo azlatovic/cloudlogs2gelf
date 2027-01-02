@@ -34,7 +34,7 @@ On the Graylog server, Ubuntu 24.04 or 26.04:
 curl -fsSL https://raw.githubusercontent.com/azlatovic/cloudlogs2gelf/main/install.sh | sudo bash
 ```
 
-The same command updates it later. No Graylog yet? [aunox](https://github.com/azlatovic/aunox) can install one, and shows attacks on your accounts live.
+The same command updates it later, or the button **Update** on the page. No Graylog yet? [aunox](https://github.com/azlatovic/aunox) can install one, and shows attacks on your accounts live.
 
 1. Open the address the installer prints, enter the setup code, and set a password.
 2. Download the PowerShell script, run it, and sign in as a tenant administrator.

@@ -85,6 +85,10 @@ main() {  # Everything in a function: a download cut short runs nothing.
         fail "port $port is already in use. Choose another: address and port are the two arguments."
     fi
 
+    # 10001 is the user of the container, see Dockerfile.
+    bash update.sh install 10001 ||
+        echo "Warning: the update service could not be set up. Update with this command, not from the page."
+
     echo "Building and starting the container..."
     docker compose up -d --build </dev/null
 

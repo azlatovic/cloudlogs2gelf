@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block head %}{% if update.state in ("asked", "running") %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
 {% block nav %}<form method="post" action="/logout"><button class="plain">Sign out</button></form>{% endblock %}
 {% block main %}
 <h1>Microsoft 365 to Graylog</h1>
@@ -89,6 +90,37 @@
 <button name="days" value="1">Last 24 hours</button>
 <button name="days" value="7">Last 7 days</button>
 </form>
+</details>
+
+<details class="card" id="update"{% if update.latest or update.error or update.state %} open{% endif %}>
+<summary>Updates</summary>
+{% set busy = update.state in ("asked", "running") %}
+{% if busy %}
+<p class="note" role="status">Updating. This takes a few minutes, and the page is away for a moment at the end. If it does not come back by itself, reload it and sign in again.</p>
+{% else %}
+{% if update.newer and update.state == "failed" %}<p class="note bad" role="alert">The update failed, the old version goes on. {{ update.message }}</p>{% endif %}
+{% if update.error %}<p class="note bad">{{ update.error }}</p>{% endif %}
+{% if update.newer %}
+<p>Version {{ update.version }} is installed, <strong>{{ update.latest }}</strong> is available.</p>
+{% if update.notes %}<pre>{{ update.notes }}</pre>{% endif %}
+{% elif update.latest %}
+<p>Version {{ update.version }} is the newest.</p>
+{% else %}
+<p>Version {{ update.version }}.</p>
+{% endif %}
+<form method="post" action="/update">
+{% if update.newer and update.possible %}
+<p class="muted">Settings, keys and the password stay. Collection goes on where it stopped.</p>
+<button name="action" value="install">Update to {{ update.latest }}</button>
+{% else %}
+<button name="action" value="check" class="plain">Look for a new version</button>
+{% endif %}
+</form>
+{% if not update.possible %}
+<p class="muted">This server cannot be updated from here yet. Run this on it once:</p>
+<pre>curl -fsSL https://raw.githubusercontent.com/azlatovic/cloudlogs2gelf/main/install.sh | sudo bash</pre>
+{% endif %}
+{% endif %}
 </details>
 
 <details class="card"{% if password_changed %} open{% endif %}>

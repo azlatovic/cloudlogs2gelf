@@ -99,7 +99,9 @@ Run the `docker compose` commands in `/opt/cloudlogs2gelf`.
 
 | Task | Command |
 |---|---|
-| Update | the same command as for the installation |
+| Update | on the page, **Updates** at the bottom, or the same command as for the installation |
+| No updates from the page | `sudo systemctl disable --now cloudlogs2gelf-update.path` and `sudo rm /var/lib/cloudlogs2gelf-update/status/ready`. The installation command sets it up again |
+| Log of the last update | `sudo less /var/log/cloudlogs2gelf-update.log` |
 | Log | `sudo docker compose logs cloudlogs2gelf` |
 | Change the password | on the page, **Change password** at the bottom |
 | Forgotten password | `sudo docker compose exec cloudlogs2gelf python -m cloudlogs2gelf set-password`, it asks for a new one |

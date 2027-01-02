@@ -14,6 +14,9 @@ services:
       CL2G_GRAYLOG_LISTEN: ${GRAYLOG_LISTEN:-127.0.0.1}
     volumes:
       - data:/data
+      # "Update" on the page leaves a request here; a service of the server (update.sh) does the rest.
+      - /var/lib/cloudlogs2gelf-update/request:/update/request
+      - /var/lib/cloudlogs2gelf-update/status:/update/status:ro
     read_only: true
     tmpfs:
       - /tmp

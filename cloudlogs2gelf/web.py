@@ -18,6 +18,7 @@ from .auth import MIN_PASSWORD, SESSION_SECONDS, Auth, password_error
 from .collector import Collector, enabled_groups
 from .config import Config
 from .store import Store
+from .update import Updates
 
 COOKIE = "__Host-cl2g"
 MAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&*+/=?^_`|~-]{1,64}@[A-Za-z0-9.-]{1,190}")
@@ -40,6 +41,7 @@ def create_app(config: Config) -> FastAPI:
     auth = Auth(store)
     pair = certs.ensure_m365(config.cert_dir)
     collector = Collector(store, pair)
+    updates = Updates()
     templates = Jinja2Templates(ASSETS)
 
     @asynccontextmanager
@@ -56,6 +58,7 @@ def create_app(config: Config) -> FastAPI:
     app.state.store = store
     app.state.pair = pair
     app.state.collector = collector
+    app.state.updates = updates
     app.mount("/static", StaticFiles(directory=ASSETS / "static"))
 
     @app.middleware("http")
@@ -118,6 +121,7 @@ def create_app(config: Config) -> FastAPI:
             "active": collector.active,
             "busy": collector.busy,
             "minimum": MIN_PASSWORD,
+            "update": updates.view(),
             "last_success": moment(store.get("last_success")),
             "last_error": store.get("last_error"),
             "last_gap": store.get("last_gap"),
@@ -197,6 +201,16 @@ def create_app(config: Config) -> FastAPI:
         response = home(request, password_changed=True)
         set_cookie(response, token)
         return response
+
+    @app.post("/update")
+    def update(request: Request, action: Annotated[str, Form()] = ""):
+        # GitHub is asked only on a click, never by opening the page.
+        if action == "install":
+            if error := updates.ask():
+                return home(request, 409, error=error)
+        else:
+            updates.check()
+        return redirect("/#update")
 
     @app.post("/logout")
     def logout(request: Request):

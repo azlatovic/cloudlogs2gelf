@@ -271,3 +271,28 @@ def test_change_password(app, admin, config, monkeypatch):
     assert cli.main() == 0
     assert admin.get("/").status_code == 303 and other.get("/").status_code == 303
     assert other.post("/login", data={"password": new + "3"}).status_code == 303
+
+
+def test_update_from_the_page(app, admin, tmp_path, monkeypatch):
+    from cloudlogs2gelf import update
+
+    updates = app.state.updates
+    updates.request, updates.status = tmp_path / "request" / "update", tmp_path / "status"
+    files = {
+        "cloudlogs2gelf/__init__.py": '__version__ = "99.1.0"\n',
+        "CHANGELOG.md": "# Changelog\n\n## 99.1.0 - x\n- <b>new</b>\n\n## 0.1.0 - x\n- ancient\n",
+    }
+    asked = []
+    monkeypatch.setattr(update, "_get", lambda name: asked.append(name) or files[name])
+    assert client_for(app).post("/update", data={"action": "install"}).headers["location"] == "/login"
+    assert "Look for a new version" in admin.get("/").text and not asked
+    assert admin.post("/update", data={"action": "check"}).status_code == 303
+    page = admin.get("/").text
+    assert "99.1.0" in page and "&lt;b&gt;new" in page and "ancient" not in page
+    assert admin.post("/update", data={"action": "install"}).status_code == 409
+    for name in ("request", "status"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "status" / "ready").touch()
+    assert admin.post("/update", data={"action": "install"}).status_code == 303
+    assert updates.request.exists()
+    assert 'http-equiv="refresh"' in admin.get("/").text
