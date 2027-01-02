@@ -243,3 +243,31 @@ def test_mail_recipients_go_into_the_content_pack(admin):
     admin.post("/mail", data={"mail_to": "a@example.com b@example.com"})
     assert recipients()[0] == rev + 1
     assert "a@example.com" in admin.get("/").text
+
+
+def test_change_password(app, admin, config, monkeypatch):
+    from cloudlogs2gelf import __main__ as cli
+
+    other = client_for(app)
+    new = PASSWORD + "2"
+    form = {"current": PASSWORD, "password": new, "repeat": new}
+    assert other.post("/password", data=form).headers["location"] == "/login"
+    assert other.post("/login", data={"password": PASSWORD}).status_code == 303
+    assert admin.post("/password", data=form | {"current": "wrong"}).status_code == 400
+    assert admin.post("/password", data=form | {"repeat": "x"}).status_code == 400
+    assert admin.post("/password", data=form | {"password": "x", "repeat": "x"}).status_code == 400
+    assert other.get("/").status_code == 200
+    changed = admin.post("/password", data=form)
+    assert changed.status_code == 200 and "Password changed" in changed.text
+    assert admin.get("/").status_code == 200 and other.get("/").status_code == 303
+    assert other.post("/login", data={"password": PASSWORD}).status_code == 401
+    assert other.post("/login", data={"password": new}).status_code == 303
+
+    # the command line, while the server runs
+    monkeypatch.setattr(cli.Config, "from_env", lambda: config)
+    monkeypatch.setattr(cli.sys, "argv", ["cloudlogs2gelf", "set-password"])
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: new + "3")
+    assert cli.main() == 0
+    assert admin.get("/").status_code == 303 and other.get("/").status_code == 303
+    assert other.post("/login", data={"password": new + "3"}).status_code == 303

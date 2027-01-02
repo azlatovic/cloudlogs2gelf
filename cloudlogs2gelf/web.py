@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import __version__, certs, contentpack, events, gelf, m365
-from .auth import MIN_PASSWORD, SESSION_SECONDS, Auth
+from .auth import MIN_PASSWORD, SESSION_SECONDS, Auth, password_error
 from .collector import Collector, enabled_groups
 from .config import Config
 from .store import Store
@@ -83,11 +83,14 @@ def create_app(config: Config) -> FastAPI:
             request, name, {"version": __version__, **values}, status_code=status
         )
 
-    def signed_in(token: str) -> Response:
-        response = redirect("/")
+    def set_cookie(response: Response, token: str) -> None:
         response.set_cookie(
             COOKIE, token, max_age=SESSION_SECONDS, secure=True, httponly=True, samesite="strict"
         )
+
+    def signed_in(token: str) -> Response:
+        response = redirect("/")
+        set_cookie(response, token)
         return response
 
     def moment(value: str | None) -> str | None:
@@ -114,6 +117,7 @@ def create_app(config: Config) -> FastAPI:
             "chosen": enabled_groups(store),
             "active": collector.active,
             "busy": collector.busy,
+            "minimum": MIN_PASSWORD,
             "last_success": moment(store.get("last_success")),
             "last_error": store.get("last_error"),
             "last_gap": store.get("last_gap"),
@@ -144,10 +148,8 @@ def create_app(config: Config) -> FastAPI:
         error, status = None, 400
         if auth.blocked():
             error, status = "Too many attempts. Wait five minutes.", 429
-        elif len(password) < MIN_PASSWORD:
-            error = f"Use at least {MIN_PASSWORD} characters."
-        elif len(password) > 256:
-            error = "Use at most 256 characters."
+        elif password_error(password):
+            error = password_error(password)
         elif password != repeat:
             error = "The passwords do not match."
         elif not auth.claim(code, password):
@@ -174,6 +176,27 @@ def create_app(config: Config) -> FastAPI:
         if token is None:
             return page(request, "login.html", 401, error="The password is not correct.")
         return signed_in(token)
+
+    @app.post("/password")
+    def change_password(
+        request: Request,
+        current: Annotated[str, Form()] = "",
+        password: Annotated[str, Form()] = "",
+        repeat: Annotated[str, Form()] = "",
+    ):
+        token, status = None, 400
+        if auth.blocked():
+            error, status = "Too many attempts. Wait five minutes.", 429
+        elif password != repeat:
+            error = "The passwords do not match."
+        elif not (error := password_error(password)):
+            token = auth.change(current[:256], password)
+            error = "The current password is not correct."
+        if token is None:
+            return home(request, status, error=error)
+        response = home(request, password_changed=True)
+        set_cookie(response, token)
+        return response
 
     @app.post("/logout")
     def logout(request: Request):

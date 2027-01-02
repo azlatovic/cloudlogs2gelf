@@ -1,6 +1,7 @@
-"""Command line: serve (default), script, reset-password, health."""
+"""Command line: serve (default), script, set-password, reset-password, health."""
 
 import argparse
+import getpass
 import logging
 import ssl
 import sys
@@ -9,7 +10,7 @@ import urllib.request
 import uvicorn
 
 from . import certs, m365
-from .auth import PASSWORD_KEY
+from .auth import PASSWORD_KEY, hash_password, password_error
 from .config import Config
 from .store import Store
 
@@ -20,13 +21,25 @@ def main() -> int:
         "command",
         nargs="?",
         default="serve",
-        choices=["serve", "script", "reset-password", "health"],
+        choices=["serve", "script", "set-password", "reset-password", "health"],
     )
     command = parser.parse_args().command
     config = Config.from_env()
 
     if command == "script":
         sys.stdout.write(m365.setup_script(certs.ensure_m365(config.cert_dir)))
+        return 0
+
+    if command == "set-password":
+        if not sys.stdin.isatty():
+            sys.exit("This asks for the password, so it needs a terminal.")
+        password = getpass.getpass("New password: ")
+        if error := password_error(password):
+            sys.exit(f"Nothing changed. {error}")
+        if getpass.getpass("Repeat it: ") != password:
+            sys.exit("Nothing changed. The passwords do not match.")
+        Store(config.database).set(**{PASSWORD_KEY: hash_password(password)})
+        print("Password changed. Everyone is signed out.")
         return 0
 
     if command == "reset-password":

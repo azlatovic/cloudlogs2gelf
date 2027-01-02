@@ -101,7 +101,8 @@ Run the `docker compose` commands in `/opt/cloudlogs2gelf`.
 |---|---|
 | Update | the same command as for the installation |
 | Log | `sudo docker compose logs cloudlogs2gelf` |
-| Forgotten password | `sudo docker compose exec cloudlogs2gelf python -m cloudlogs2gelf reset-password`, then `sudo docker compose restart` and read the new code in the log |
+| Change the password | on the page, **Change password** at the bottom |
+| Forgotten password | `sudo docker compose exec cloudlogs2gelf python -m cloudlogs2gelf set-password`, it asks for a new one |
 | Remove the app from the tenant | `pwsh -File ./setup-m365.ps1 -Action Remove` |
 
 **Certificates** are in the Docker volume `cloudlogs2gelf-data`, outside the image, so an update does not break the connection. `docker compose down` keeps them, **`docker compose down -v` deletes them for good**, and the PowerShell script must be run again. The certificate for Microsoft 365 is valid for 2 years; the interface warns 60 days before.
